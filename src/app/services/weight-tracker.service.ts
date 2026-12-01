@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, Subject, tap } from 'rxjs';
 import { AuthService } from './auth.service';
 
@@ -27,53 +27,63 @@ export interface WeightEntry extends WeightEntryInput {
 }
 
 export interface AddEntryResponse {
+  message?: string;
   entry: WeightEntry;
 }
 
-@Injectable({
-  providedIn: 'root',
-})
+export interface EntriesResponse {
+  entries: WeightEntry[];
+}
+
+export interface DeleteEntryResponse {
+  message: string;
+  id: number;
+}
+
+@Injectable({ providedIn: 'root' })
 export class WeightTrackerService {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
-
   private readonly apiUrl = 'http://localhost/goal-tracker/api';
-
   private readonly changesSubject = new Subject<void>();
 
-  // Dashboard and history can subscribe to refresh after a successful save.
+  /** Dashboard and history refresh after a successful create, update or delete. */
   readonly changes$ = this.changesSubject.asObservable();
 
-  // Read the saved target and its unit.
   getTarget(): Observable<TargetSettings> {
-    return this.http.get<TargetSettings>(
-      `${this.apiUrl}/target.php`,
-      { withCredentials: true }
-    );
+    return this.http.get<TargetSettings>(`${this.apiUrl}/target.php`, {
+      withCredentials: true,
+    });
   }
 
-  // Update the target and synchronize the stored account information.
   updateTarget(payload: TargetUpdate): Observable<TargetSettings> {
-    return this.http.put<TargetSettings>(
-      `${this.apiUrl}/target.php`,
-      payload,
-      { withCredentials: true }
-    ).pipe(
-      tap(response => {
-        this.auth.updateStoredTargetWeight(response.target_weight);
-        this.changesSubject.next();
-      })
-    );
+    return this.http.put<TargetSettings>(`${this.apiUrl}/target.php`, payload, {
+      withCredentials: true,
+    }).pipe(tap(response => {
+      this.auth.updateStoredTargetWeight(response.target_weight);
+      this.changesSubject.next();
+    }));
   }
 
-  // Notify other components only after PHP confirms the new entry.
   addEntry(payload: WeightEntryInput): Observable<AddEntryResponse> {
-    return this.http.post<AddEntryResponse>(
-      `${this.apiUrl}/entries.php`,
-      payload,
-      { withCredentials: true }
-    ).pipe(
-      tap(() => this.changesSubject.next())
-    );
+    return this.http.post<AddEntryResponse>(`${this.apiUrl}/entries.php`, payload, {
+      withCredentials: true,
+    }).pipe(tap(() => this.changesSubject.next()));
+  }
+
+  /** Return only the authenticated user's entries (newest first from the API). */
+  getEntries(): Observable<EntriesResponse> {
+    return this.http.get<EntriesResponse>(`${this.apiUrl}/entries.php`, {
+      withCredentials: true,
+    });
+  }
+
+  /** The PHP endpoint checks both entry ID and the current session user ID. */
+  deleteEntry(id: number): Observable<DeleteEntryResponse> {
+    const params = new HttpParams().set('id', String(id));
+    return this.http.delete<DeleteEntryResponse>(`${this.apiUrl}/entries.php`, {
+      params,
+      withCredentials: true,
+    }).pipe(tap(() => this.changesSubject.next()));
   }
 }
