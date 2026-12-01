@@ -1,8 +1,9 @@
 import { Component, effect, input, output, signal } from '@angular/core';
 import { FormsModule, NgForm } from '@angular/forms';
-
+import type { WeightUnit } from '../../services/weight-tracker.service';
 export interface TargetWeightPayload {
   target_weight: number;
+  unit: WeightUnit;
 }
 
 @Component({
@@ -23,13 +24,9 @@ export interface TargetWeightPayload {
       }
 
       <form #targetForm="ngForm" (ngSubmit)="onSubmit(targetForm)">
-        <label for="target-weight">
-          Target weight
-          @if (unit()) {
-            ({{ unit() }})
-          }
-        </label>
-
+       <label for="target-weight">
+  Target weight ({{ selectedUnit }})
+</label>
         <input
           type="number"
           id="target-weight"
@@ -54,7 +51,18 @@ export interface TargetWeightPayload {
         @if (weightField.invalid && weightField.touched) {
           <p role="alert">Enter a target weight of at least 1.</p>
         }
+<label for="target-unit">Weight unit</label>
 
+<select
+  id="target-unit"
+  name="targetUnit"
+  [(ngModel)]="selectedUnit"
+  [disabled]="saving()"
+  required
+>
+  <option value="lbs">Pounds (lbs)</option>
+  <option value="kg">Kilograms (kg)</option>
+</select>
         <button
           type="submit"
           [disabled]="targetForm.invalid || saving()"
@@ -75,7 +83,8 @@ export interface TargetWeightPayload {
 export class WeightSetupComponent {
   // The parent supplies the saved target, unit and request state.
   readonly targetWeight = input<number | null>(null);
-  readonly unit = input('');
+  readonly unit = input<WeightUnit>('lbs');
+selectedUnit: WeightUnit = 'lbs';
   readonly saving = input(false);
   readonly errorMessage = input('');
 
@@ -87,9 +96,10 @@ export class WeightSetupComponent {
 
   constructor() {
     // Populate the form when the saved target becomes available.
-    effect(() => {
-      this.targetWeightValue = this.targetWeight();
-    });
+   effect(() => {
+  this.targetWeightValue = this.targetWeight();
+  this.selectedUnit = this.unit();
+});
   }
 
   onSubmit(form: NgForm): void {
@@ -111,7 +121,8 @@ export class WeightSetupComponent {
       this.validationError.set('Enter a valid target weight of at least 1.');
       return;
     }
-
-    this.targetSubmitted.emit({ target_weight: value });
-  }
-}
+this.targetSubmitted.emit({
+  target_weight: value,
+  unit: this.selectedUnit,
+});
+  }}

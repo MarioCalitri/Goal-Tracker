@@ -84,7 +84,7 @@ describe('WeightEntryFormComponent', () => {
       .toContain('not in the future');
   });
 
-  it('submits the weight, date and trimmed optional note', async () => {
+  it('submits weight, unit, date and a trimmed note', async () => {
     await enterValue('#entry-weight', '75.5');
     await enterValue('#entry-date', '2026-01-15');
     await enterValue('#entry-note', '  Morning measurement  ');
@@ -92,6 +92,7 @@ describe('WeightEntryFormComponent', () => {
 
     expect(submitted).toEqual([{
       weight: 75.5,
+      unit: 'lbs',
       logged_date: '2026-01-15',
       note: 'Morning measurement',
     }]);
@@ -104,6 +105,7 @@ describe('WeightEntryFormComponent', () => {
 
     expect(submitted).toEqual([{
       weight: 75.5,
+      unit: 'lbs',
       logged_date: '2026-01-15',
       note: '',
     }]);
@@ -122,5 +124,28 @@ describe('WeightEntryFormComponent', () => {
     expect(
       fixture.nativeElement.querySelector('button').disabled
     ).toBe(true);
+  });
+
+  it('submits the selected kg unit', async () => {
+    await enterValue('#entry-weight', '75.5');
+    await enterValue('#entry-date', '2026-01-15');
+
+    const select: HTMLSelectElement =
+      fixture.nativeElement.querySelector('#entry-unit');
+
+    select.value = 'kg';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    await submitForm();
+
+    expect(submitted).toEqual([{
+      weight: 75.5,
+      unit: 'kg',
+      logged_date: '2026-01-15',
+      note: '',
+    }]);
   });
 });

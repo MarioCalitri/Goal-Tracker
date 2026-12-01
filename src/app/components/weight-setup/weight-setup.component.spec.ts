@@ -25,7 +25,7 @@ describe('WeightSetupComponent', () => {
     await fixture.whenStable();
   });
 
-  // Simulate typing into the actual form field.
+  // Simulate typing into the target weight field.
   async function enterWeight(value: string): Promise<void> {
     const input: HTMLInputElement =
       fixture.nativeElement.querySelector('#target-weight');
@@ -66,11 +66,16 @@ describe('WeightSetupComponent', () => {
     expect(submitted).toEqual([]);
   });
 
-  it('submits a valid decimal target using the agreed field name', async () => {
+  it('submits a valid target weight with its unit', async () => {
     await enterWeight('65.5');
     await submitForm();
 
-    expect(submitted).toEqual([{ target_weight: 65.5 }]);
+    expect(submitted).toEqual([
+      {
+        target_weight: 65.5,
+        unit: 'lbs',
+      },
+    ]);
   });
 
   it('prevents submission while saving', async () => {
