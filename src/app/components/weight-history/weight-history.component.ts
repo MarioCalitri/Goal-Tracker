@@ -1,9 +1,14 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
-import { WeightEntry, WeightTrackerService } from '../../services/weight-tracker.service';
+import {
+  WeightEntry,
+  WeightTrackerService,
+  WeightUnit,
+} from '../../services/weight-tracker.service';
 
 interface HistoryRow extends WeightEntry {
   /** Current row weight minus the next older entry's weight. */
@@ -13,7 +18,8 @@ interface HistoryRow extends WeightEntry {
 @Component({
   selector: 'app-weight-history',
   standalone: true,
-  imports: [DecimalPipe],
+  imports: [DecimalPipe, FormsModule],
+  styleUrl: './weight-history.component.css',
   template: `
     <section class="history-page" aria-labelledby="history-title">
       <header class="history-header">
@@ -58,23 +64,101 @@ interface HistoryRow extends WeightEntry {
             <tbody>
               @for (entry of rows(); track entry.id) {
                 <tr>
-                  <td>{{ entry.logged_date }}</td>
-                  <td class="weight-cell">{{ entry.weight | number:'1.0-2' }} {{ entry.unit }}</td>
-                  <td>
-                    @if (entry.changeFromPrevious === null) {
-                      <span class="muted">—</span>
-                    } @else {
-                      <span [class.loss]="entry.changeFromPrevious < 0" [class.gain]="entry.changeFromPrevious > 0">
-                        {{ entry.changeFromPrevious > 0 ? '+' : '' }}{{ entry.changeFromPrevious | number:'1.0-2' }} {{ entry.unit }}
-                      </span>
-                    }
-                  </td>
-                  <td class="note-cell">{{ entry.note || '—' }}</td>
-                  <td class="action-cell">
-                    <button type="button" class="delete-button" (click)="deleteEntry(entry)" [disabled]="deletingId() !== null" [attr.aria-label]="'Delete entry from ' + entry.logged_date">
-                      {{ deletingId() === entry.id ? 'Deleting…' : 'Delete' }}
-                    </button>
-                  </td>
+                  @if (editingId() === entry.id) {
+                    <td>
+                      <input
+                        type="date"
+                        class="inline-input inline-date"
+                        [(ngModel)]="editDate"
+                        [max]="today()"
+                        [disabled]="updatingId() !== null"
+                        aria-label="Edit date"
+                      />
+                    </td>
+                    <td class="weight-cell">
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0.1"
+                        max="1000"
+                        class="inline-input inline-weight"
+                        [(ngModel)]="editWeight"
+                        [disabled]="updatingId() !== null"
+                        aria-label="Edit weight"
+                      />
+                      {{ entry.unit }}
+                    </td>
+                    <td>
+                      @if (entry.changeFromPrevious === null) {
+                        <span class="muted">—</span>
+                      } @else {
+                        <span [class.loss]="entry.changeFromPrevious < 0" [class.gain]="entry.changeFromPrevious > 0">
+                          {{ entry.changeFromPrevious > 0 ? '+' : '' }}{{ entry.changeFromPrevious | number:'1.0-2' }} {{ entry.unit }}
+                        </span>
+                      }
+                    </td>
+                    <td class="note-cell">
+                      <input
+                        type="text"
+                        maxlength="255"
+                        class="inline-input"
+                        [(ngModel)]="editNote"
+                        [disabled]="updatingId() !== null"
+                        aria-label="Edit note"
+                      />
+                    </td>
+                    <td class="action-cell">
+                      <button
+                        type="button"
+                        class="save-button"
+                        (click)="saveEdit(entry)"
+                        [disabled]="updatingId() !== null"
+                      >
+                        {{ updatingId() === entry.id ? 'Saving…' : 'Save' }}
+                      </button>
+                      <button
+                        type="button"
+                        class="cancel-button"
+                        (click)="cancelEdit()"
+                        [disabled]="updatingId() !== null"
+                      >
+                        Cancel
+                      </button>
+                    </td>
+                  } @else {
+                    <td>{{ entry.logged_date }}</td>
+                    <td class="weight-cell">{{ entry.weight | number:'1.0-2' }} {{ entry.unit }}</td>
+                    <td>
+                      @if (entry.changeFromPrevious === null) {
+                        <span class="muted">—</span>
+                      } @else {
+                        <span [class.loss]="entry.changeFromPrevious < 0" [class.gain]="entry.changeFromPrevious > 0">
+                          {{ entry.changeFromPrevious > 0 ? '+' : '' }}{{ entry.changeFromPrevious | number:'1.0-2' }} {{ entry.unit }}
+                        </span>
+                      }
+                    </td>
+                    <td class="note-cell">{{ entry.note || '—' }}</td>
+                    <td class="action-cell">
+                      <button
+                        type="button"
+                        class="edit-button"
+                        (click)="startEdit(entry)"
+                        [disabled]="deletingId() !== null || updatingId() !== null"
+                        [attr.aria-label]="'Update entry from ' + entry.logged_date"
+                      >
+                        Update
+                      </button>
+                      <button
+                        type="button"
+                        class="delete-button"
+                        (click)="deleteEntry(entry)"
+                        [disabled]="deletingId() !== null || updatingId() !== null"
+                        [attr.aria-label]="'Delete entry from ' + entry.logged_date"
+                      >
+                        {{ deletingId() === entry.id ? 'Deleting…' : 'Delete' }}
+                      </button>
+                    </td>
+                  }
                 </tr>
               }
             </tbody>
@@ -84,38 +168,6 @@ interface HistoryRow extends WeightEntry {
       }
     </section>
   `,
-  styles: `
-    :host { display:block; width:100%; color:#203047; }
-    .history-page { max-width:1100px; margin:0 auto; padding:28px 18px; }
-    .history-header { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:24px; }
-    .eyebrow { margin:0 0 7px; color:#64748b; font-size:.75rem; font-weight:700; letter-spacing:.12em; }
-    h1 { margin:0; font-size:clamp(1.7rem,4vw,2.3rem); }
-    .intro { margin:8px 0 0; color:#64748b; }
-    button { cursor:pointer; font:inherit; }
-    button:disabled { cursor:not-allowed; opacity:.6; }
-    .refresh-button { border:1px solid #cbd5e1; border-radius:8px; padding:9px 15px; background:#fff; color:#24364b; }
-    .table-wrap { overflow-x:auto; border:1px solid #e2e8f0; border-radius:12px; background:#fff; }
-    table { width:100%; border-collapse:collapse; min-width:700px; }
-    th,td { padding:14px 16px; text-align:left; border-bottom:1px solid #edf1f5; }
-    th { background:#f8fafc; color:#526174; font-size:.82rem; font-weight:700; }
-    tbody tr:last-child td { border-bottom:0; }
-    .weight-cell { font-weight:700; white-space:nowrap; }
-    .note-cell { max-width:240px; overflow-wrap:anywhere; color:#526174; }
-    .loss { color:#15803d; font-weight:700; }
-    .gain { color:#b45309; font-weight:700; }
-    .muted { color:#94a3b8; }
-    .delete-button { border:1px solid #fecaca; border-radius:7px; padding:7px 10px; background:#fff; color:#b91c1c; }
-    .message { margin:14px 0; padding:12px 14px; border-radius:8px; }
-    .error { background:#fef2f2; color:#991b1b; }
-    .error button { margin-left:10px; border:0; background:transparent; text-decoration:underline; color:inherit; }
-    .success { background:#f0fdf4; color:#166534; }
-    .empty-state { padding:42px 20px; text-align:center; color:#64748b; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:12px; }
-    .empty-state h2 { margin:0 0 8px; color:#203047; }
-    .empty-state p { margin:0; }
-    .entry-count { color:#64748b; font-size:.85rem; text-align:right; }
-    .visually-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
-    @media (max-width:600px) { .history-header { align-items:flex-start; flex-direction:column; } }
-  `,
 })
 export class WeightHistoryComponent {
   private readonly tracker = inject(WeightTrackerService);
@@ -124,8 +176,15 @@ export class WeightHistoryComponent {
   readonly rows = signal<HistoryRow[]>([]);
   readonly loading = signal(false);
   readonly deletingId = signal<number | null>(null);
+  readonly updatingId = signal<number | null>(null);
+  readonly editingId = signal<number | null>(null);
   readonly errorMessage = signal('');
   readonly successMessage = signal('');
+
+  editDate = '';
+  editWeight: number | null = null;
+  editNote = '';
+  private editUnit: WeightUnit = 'lbs';
 
   constructor() {
     this.loadHistory();
@@ -146,12 +205,75 @@ export class WeightHistoryComponent {
         const entries = [...(response.entries ?? [])].sort((a, b) =>
           b.logged_date.localeCompare(a.logged_date) || b.id - a.id
         );
-        this.rows.set(entries.map((entry, index) => ({
+        this.rows.set(this.withChanges(entries));
+      },
+      error: (failure: HttpErrorResponse) => this.errorMessage.set(this.getError(failure)),
+    });
+  }
+
+  startEdit(entry: WeightEntry): void {
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    this.editingId.set(entry.id);
+    this.editDate = entry.logged_date;
+    this.editWeight = entry.weight;
+    this.editNote = entry.note ?? '';
+    this.editUnit = entry.unit;
+  }
+
+  cancelEdit(): void {
+    if (this.updatingId() !== null) return;
+    this.editingId.set(null);
+  }
+
+  saveEdit(entry: WeightEntry): void {
+    if (this.updatingId() !== null) return;
+
+    const weightValue = Number(this.editWeight);
+    if (!Number.isFinite(weightValue) || weightValue <= 0 || weightValue > 1000) {
+      this.errorMessage.set('Enter a valid weight between 0.1 and 1000.');
+      return;
+    }
+
+    if (!this.editDate || this.editDate > this.today()) {
+      this.errorMessage.set('Enter a valid date that is not in the future.');
+      return;
+    }
+
+    const trimmedNote = this.editNote.trim();
+    if (trimmedNote.length > 255) {
+      this.errorMessage.set('Note must be 255 characters or fewer.');
+      return;
+    }
+
+    this.updatingId.set(entry.id);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+
+    this.tracker.updateEntry(entry.id, {
+      weight: Number(weightValue.toFixed(1)),
+      unit: this.editUnit,
+      logged_date: this.editDate,
+      note: trimmedNote,
+    }).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.updatingId.set(null)),
+    ).subscribe({
+      next: response => {
+        const updated = response.entry ?? {
           ...entry,
-          changeFromPrevious: index < entries.length - 1
-            ? Number((entry.weight - entries[index + 1].weight).toFixed(2))
-            : null,
-        })));
+          weight: Number(weightValue.toFixed(1)),
+          unit: this.editUnit,
+          logged_date: this.editDate,
+          note: trimmedNote || null,
+        };
+        this.editingId.set(null);
+        this.successMessage.set('Weight entry updated successfully.');
+
+        const resorted = this.rows()
+          .map(row => (row.id === entry.id ? { ...row, ...updated } : row))
+          .sort((a, b) => b.logged_date.localeCompare(a.logged_date) || b.id - a.id);
+        this.rows.set(this.withChanges(resorted));
       },
       error: (failure: HttpErrorResponse) => this.errorMessage.set(this.getError(failure)),
     });
@@ -171,22 +293,26 @@ export class WeightHistoryComponent {
     ).subscribe({
       next: () => {
         this.successMessage.set('Weight entry deleted successfully.');
-        // changes$ also triggers a refresh; this immediate update keeps the UI responsive.
-        this.rows.update(current => current.filter(row => row.id !== entry.id));
-        this.recalculateChanges();
+        this.rows.update(current => this.withChanges(current.filter(row => row.id !== entry.id)));
       },
       error: (failure: HttpErrorResponse) => this.errorMessage.set(this.getError(failure)),
     });
   }
 
-  private recalculateChanges(): void {
-    const current = this.rows();
-    this.rows.set(current.map((entry, index) => ({
+  private withChanges(entries: WeightEntry[]): HistoryRow[] {
+    return entries.map((entry, index) => ({
       ...entry,
-      changeFromPrevious: index < current.length - 1
-        ? Number((entry.weight - current[index + 1].weight).toFixed(2))
+      changeFromPrevious: index < entries.length - 1
+        ? Number((entry.weight - entries[index + 1].weight).toFixed(2))
         : null,
-    })));
+    }));
+  }
+
+  private today(): string {
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${now.getFullYear()}-${month}-${day}`;
   }
 
   private getError(failure: HttpErrorResponse): string {

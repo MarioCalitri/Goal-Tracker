@@ -2,7 +2,6 @@
   <header class="dashboard-header">
     <div>
       <p class="eyebrow">GOAL TRACKER</p>
-      <h1 id="dashboard-title">Your dashboard</h1>
       @if (auth.currentUser(); as user) {
         <p class="welcome">Welcome back, {{ user.name }}. Here’s your progress so far.</p>
       } @else {

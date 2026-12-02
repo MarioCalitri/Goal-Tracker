@@ -71,6 +71,14 @@ export class WeightTrackerService {
     }).pipe(tap(() => this.changesSubject.next()));
   }
 
+  updateEntry(id: number, payload: WeightEntryInput): Observable<AddEntryResponse> {
+    return this.http.put<AddEntryResponse>(
+      `${this.apiUrl}/entries.php`,
+      { id, ...payload },
+      { withCredentials: true },
+    ).pipe(tap(() => this.changesSubject.next()));
+  }
+
   /** Return only the authenticated user's entries (newest first from the API). */
   getEntries(): Observable<EntriesResponse> {
     return this.http.get<EntriesResponse>(`${this.apiUrl}/entries.php`, {

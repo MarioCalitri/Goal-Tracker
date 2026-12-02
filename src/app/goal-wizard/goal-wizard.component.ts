@@ -12,6 +12,7 @@ import {
   selector: 'app-goal-wizard',
   standalone: true,
   imports: [FormsModule],
+  styleUrl: './goal-wizard.component.css',
   template: `
     <section class="goal-wizard">
       <h1>Goal Setup Wizard</h1>
@@ -127,7 +128,6 @@ export class GoalWizardComponent {
   notes = '';
 
   constructor() {
-    // Populate the form from the database instead of browser storage.
     this.tracker.getTarget().pipe(
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.loading.set(false))
@@ -184,7 +184,6 @@ export class GoalWizardComponent {
     this.saving.set(true);
     this.error.set('');
 
-    // Capture this submission before starting the requests.
     const initialWeight = this.currentWeight;
     const unit = this.unit;
     const note = this.notes.trim();
@@ -201,7 +200,6 @@ export class GoalWizardComponent {
           return of(null);
         }
 
-        // The starting weight is a real history entry.
         return this.tracker.addEntry({
           weight: initialWeight,
           unit,
@@ -227,7 +225,6 @@ export class GoalWizardComponent {
     });
   }
 
-  // Keep the date in the user's local timezone.
   private localToday(): string {
     const date = new Date();
     const month = String(date.getMonth() + 1).padStart(2, '0');

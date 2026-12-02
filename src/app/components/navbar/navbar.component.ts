@@ -6,14 +6,16 @@ import { AuthService } from '../../services/auth.service';
   selector: 'app-navbar',
   standalone: true,
   imports: [RouterLink, RouterLinkActive],
+  styleUrl: './navbar.component.css',
   template: `
-    <nav class="navbar">
-      <a routerLink="/dashboard" class="brand">Goal-Tracker</a>
+    <header class="app-header">
+      <h1>GOAL Weight Tracker APP</h1>
+    </header>
 
+    <nav class="navbar">
       @if (auth.currentUser(); as user) {
         <div class="nav-links">
           <a routerLink="/dashboard" routerLinkActive="active">Dashboard</a>
-          <a routerLink="/setup" routerLinkActive="active">Target Setup</a>
           <a routerLink="/history" routerLinkActive="active">History</a>
         </div>
 
