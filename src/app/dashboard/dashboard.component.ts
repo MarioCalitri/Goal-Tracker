@@ -1,75 +1,139 @@
-import { Component, OnInit, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
+import { catchError, EMPTY, finalize, forkJoin, Subject, switchMap, tap } from 'rxjs';
+
 import { AuthService } from '../services/auth.service';
-import { GoalService } from '../services/goal.service';
+import {
+  TargetSettings,
+  WeightEntry,
+  WeightTrackerService,
+} from '../services/weight-tracker.service';
+import {
+  ProgressOverviewComponent,
+  ProgressOverviewData,
+} from '../components/progress-overview/progress-overview.component';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterLink],
-  template: `
-    <section class="dashboard">
-      <header class="dashboard-header">
-        <div>
-          <h1>Goal Dashboard</h1>
-          <p *ngIf="auth.currentUser() as user">Welcome back, {{ user.name }}.</p>
-        </div>
-        <a routerLink="/setup" class="btn">Goal Wizard</a>
-      </header>
-
-      <div class="stats-grid">
-        <div class="stat-card">
-          <span class="label">Target Weight</span>
-          <strong class="value">
-            {{ goalService.summary().targetWeight !== null ? (goalService.summary().targetWeight | number:'1.1-1') + ' lbs' : 'Not set' }}
-          </strong>
-        </div>
-
-        <div class="stat-card">
-          <span class="label">Current Weight</span>
-          <strong class="value">
-            {{ goalService.summary().currentWeight !== null ? (goalService.summary().currentWeight | number:'1.1-1') + ' lbs' : 'No entry yet' }}
-          </strong>
-        </div>
-
-        <div class="stat-card">
-          <span class="label">Difference to Goal</span>
-          <strong class="value">
-            {{ goalService.summary().remainingWeight !== null ? (goalService.summary().remainingWeight | number:'1.1-1') + ' lbs' : '--' }}
-          </strong>
-        </div>
-
-        <div class="stat-card">
-          <span class="label">Progress</span>
-          <strong class="value">
-            {{ goalService.summary().progressPercent !== null ? goalService.summary().progressPercent + '%' : '--' }}
-          </strong>
-        </div>
-      </div>
-
-      <section class="recent-entries" *ngIf="goalService.entries().length > 0">
-        <h2>Recent Weigh-Ins</h2>
-        <ul>
-          <li *ngFor="let item of goalService.entries().slice(0, 5)">
-            <span>{{ item.entry_date }}</span>
-            <strong>{{ item.weight | number:'1.1-1' }} lbs</strong>
-            <span *ngIf="item.notes"> — {{ item.notes }}</span>
-          </li>
-        </ul>
-      </section>
-    </section>
-  `,
+  imports: [RouterLink, ProgressOverviewComponent],
+  templateUrl: './dashboard.component.html',
+  styleUrl: './dashboard.component.css',
 })
-export class DashboardComponent implements OnInit {
-  auth = inject(AuthService);
-  goalService = inject(GoalService);
+export class DashboardComponent {
+  private readonly tracker = inject(WeightTrackerService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly refreshRequests = new Subject<void>();
 
-  ngOnInit(): void {
-    this.goalService.loadEntries().subscribe({
-      error: () => {
-        // Keeps locally stored entries when get_weights.php is not yet created
-      },
-    });
+  readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  readonly summary = signal<ProgressOverviewData>({
+    startingWeight: null,
+    currentWeight: null,
+    targetWeight: null,
+    remainingWeight: null,
+    progressPercent: null,
+    unit: 'lbs',
+  });
+  readonly loading = signal(false);
+  readonly errorMessage = signal('');
+
+  constructor() {
+    this.refreshRequests.pipe(
+      switchMap(() => {
+        this.loading.set(true);
+        this.errorMessage.set('');
+
+        return forkJoin({
+          target: this.tracker.getTarget(),
+          result: this.tracker.getEntries(),
+        }).pipe(
+          tap(({ target, result }) => this.summary.set(this.createSummary(target, result.entries ?? []))),
+          catchError((failure: HttpErrorResponse) => {
+            if (failure.status === 401) {
+              void this.router.navigate(['/login']);
+            }
+            this.errorMessage.set(this.getErrorMessage(failure));
+            return EMPTY;
+          }),
+          finalize(() => this.loading.set(false)),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe();
+
+    this.tracker.changes$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadDashboard());
+
+    this.loadDashboard();
+  }
+
+  loadDashboard(): void {
+    this.refreshRequests.next();
+  }
+
+  private createSummary(target: TargetSettings, entries: WeightEntry[]): ProgressOverviewData {
+    const ordered = [...entries].sort((a, b) =>
+      a.logged_date.localeCompare(b.logged_date) || a.id - b.id,
+    );
+    const firstEntry = ordered[0] ?? null;
+    const latestEntry = ordered.at(-1) ?? null;
+    const unit = latestEntry?.unit ?? target.unit;
+
+    const startingWeight = firstEntry
+      ? this.convertWeight(firstEntry.weight, firstEntry.unit, unit)
+      : null;
+    const currentWeight = latestEntry
+      ? this.convertWeight(latestEntry.weight, latestEntry.unit, unit)
+      : null;
+    const targetWeight = target.target_weight === null
+      ? null
+      : this.convertWeight(target.target_weight, target.unit, unit);
+
+    const remainingWeight = currentWeight === null || targetWeight === null
+      ? null
+      : Number((currentWeight - targetWeight).toFixed(1));
+
+    return {
+      startingWeight,
+      currentWeight,
+      targetWeight,
+      remainingWeight,
+      progressPercent: this.calculateProgress(startingWeight, currentWeight, targetWeight),
+      unit,
+    };
+  }
+
+  private calculateProgress(
+    startingWeight: number | null,
+    currentWeight: number | null,
+    targetWeight: number | null,
+  ): number | null {
+    if (startingWeight === null || currentWeight === null || targetWeight === null) {
+      return null;
+    }
+
+    if (startingWeight === targetWeight) {
+      return currentWeight === targetWeight ? 100 : 0;
+    }
+
+    const progress = ((currentWeight - startingWeight) / (targetWeight - startingWeight)) * 100;
+    return Math.min(100, Math.max(0, Math.round(progress)));
+  }
+
+  private convertWeight(weight: number, from: WeightEntry['unit'], to: WeightEntry['unit']): number {
+    if (from === to) return weight;
+    const pounds = from === 'kg' ? weight * 2.2046226218 : weight;
+    return to === 'kg' ? pounds / 2.2046226218 : pounds;
+  }
+
+  private getErrorMessage(failure: HttpErrorResponse): string {
+    if (failure.status === 401) {
+      return 'Your session has expired. Please log in again.';
+    }
+    return failure.error?.error ?? 'Could not load your progress. Please try again.';
   }
 }

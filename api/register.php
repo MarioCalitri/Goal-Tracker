@@ -1,55 +1,119 @@
 <?php
+
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/cors.php';
-require_once __DIR__ . '/config/db.php';
 require_once __DIR__ . '/config/auth.php';
+require_once __DIR__ . '/config/db.php';
+
+header('Cache-Control: no-store');
+
+function registrationResponse(int $status, array $data): void
+{
+    http_response_code($status);
+    echo json_encode($data);
+    exit;
+}
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     sendMethodNotAllowed(['POST']);
 }
 
 $data = readJsonBody();
+$name = $data['name'] ?? '';
+$email = $data['email'] ?? '';
+$registrationPassword = $data['password'] ?? '';
+$targetWeight = $data['target_weight'] ?? null;
 
-$name = trim($data['name'] ?? '');
-$email = trim($data['email'] ?? '');
-$password = $data['password'] ?? '';
-$targetWeight = isset($data['target_weight']) ? (float)$data['target_weight'] : null;
-
-if (empty($name) || empty($email) || strlen($password) < 6) {
-    http_response_code(400);
-    echo json_encode(['error' => 'Please provide name, valid email, and a password with at least 6 characters.']);
-    exit;
+if (
+    !is_string($name) ||
+    !is_string($email) ||
+    !is_string($registrationPassword)
+) {
+    registrationResponse(400, ['error' => 'Invalid registration details.']);
 }
 
-$pdo = getPDO();
+$name = trim($name);
+$email = trim($email);
 
-// Check if email already exists
-$stmt = $pdo->prepare('SELECT id FROM users WHERE email = ?');
-$stmt->execute([$email]);
-if ($stmt->fetch()) {
-    http_response_code(409);
-    echo json_encode(['error' => 'An account with this email already exists.']);
-    exit;
+if ($name === '' || mb_strlen($name) > 100) {
+    registrationResponse(400, [
+        'error' => 'Enter a name of up to 100 characters.'
+    ]);
 }
 
-// Hash password and insert user
-$hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-$stmt = $pdo->prepare('INSERT INTO users (name, email, password, target_weight) VALUES (?, ?, ?, ?)');
-$stmt->execute([$name, $email, $hashedPassword, $targetWeight]);
+if (
+    strlen($email) > 254 ||
+    !filter_var($email, FILTER_VALIDATE_EMAIL)
+) {
+    registrationResponse(400, ['error' => 'Enter a valid email address.']);
+}
 
-$userId = (int)$pdo->lastInsertId();
+if (
+    mb_strlen($registrationPassword) < 6 ||
+    strlen($registrationPassword) > 72
+) {
+    registrationResponse(400, [
+        'error' => 'Use at least 6 characters and no more than 72 bytes for the password.'
+    ]);
+}
 
-// Start session & set user_id
-startApiSession();
-$_SESSION['user_id'] = $userId;
+if ($targetWeight !== null) {
+    if (
+        (!is_int($targetWeight) && !is_float($targetWeight)) ||
+        !is_finite((float) $targetWeight) ||
+        $targetWeight < 1 ||
+        $targetWeight > 99999.99
+    ) {
+        registrationResponse(400, ['error' => 'Enter a valid target weight.']);
+    }
 
-echo json_encode([
-    'message' => 'Registration successful.',
-    'user' => [
-        'id' => $userId,
+    $targetWeight = round((float) $targetWeight, 2);
+}
+
+try {
+    startApiSession();
+    $pdo = getPDO();
+
+    $statement = $pdo->prepare(
+        'INSERT INTO users (name, email, password_hash, target_weight)
+         VALUES (:name, :email, :password_hash, :target_weight)'
+    );
+
+    $statement->execute([
         'name' => $name,
         'email' => $email,
-        'target_weight' => $targetWeight
-    ]
-]);
+        'password_hash' => password_hash(
+            $registrationPassword,
+            PASSWORD_DEFAULT
+        ),
+        'target_weight' => $targetWeight,
+    ]);
+
+    $user = [
+        'id' => (int) $pdo->lastInsertId(),
+        'name' => $name,
+        'email' => $email,
+        'target_weight' => $targetWeight,
+    ];
+
+    session_regenerate_id(true);
+    $_SESSION['user_id'] = $user['id'];
+
+    registrationResponse(201, [
+        'message' => 'Registration successful.',
+        'user' => $user,
+    ]);
+} catch (PDOException $error) {
+    if ((int) ($error->errorInfo[1] ?? 0) === 1062) {
+        registrationResponse(409, [
+            'error' => 'This email is already registered.'
+        ]);
+    }
+
+    error_log($error->getMessage());
+    registrationResponse(500, ['error' => 'Could not create the account.']);
+} catch (Throwable $error) {
+    error_log($error->getMessage());
+    registrationResponse(500, ['error' => 'Could not create the account.']);
+}

@@ -53,15 +53,20 @@ export class GoalService {
     }
 
     const remaining = Number((current - target).toFixed(1));
-    const startWeight = this.entries()[0]?.weight ?? current;
-    const totalDelta = Math.abs(startWeight - target);
-    const completedDelta = Math.abs(startWeight - current);
-    const progress =
-      totalDelta > 0
-        ? Math.min(100, Math.max(0, Math.round((completedDelta / totalDelta) * 100)))
-        : current <= target
-          ? 100
-          : 0;
+    const list = this.entries();
+    const startWeight = list[list.length - 1]?.weight ?? current;
+
+    const totalToMove = target - startWeight; // positive = gain goal, negative = loss goal
+    const movedSoFar = current - startWeight;
+
+    let progress: number;
+    if (totalToMove === 0) {
+      progress = current === target ? 100 : 0;
+    } else {
+      const towardGoal = totalToMove > 0 ? movedSoFar : -movedSoFar;
+      const needed = Math.abs(totalToMove);
+      progress = Math.min(100, Math.max(0, Math.round((towardGoal / needed) * 100)));
+    }
 
     return {
       currentWeight: current,
@@ -123,20 +128,32 @@ export class GoalService {
 
   updateGoal(targetWeight: number, initialWeight?: number | null, notes?: string): void {
     const cleanTarget = Number(targetWeight);
+    const user = this.auth.currentUser();
+    const userId = user?.id ?? 1;
+
     this.auth.updateStoredTargetWeight(cleanTarget);
 
-    if (initialWeight !== undefined && initialWeight !== null && !Number.isNaN(initialWeight)) {
+    this.http
+      .post(
+        `${this.apiUrl}/update_goal.php`,
+        {
+          user_id: userId,
+          target_weight: cleanTarget,
+        },
+        { withCredentials: true }
+      )
+      .pipe(catchError(() => of(null)))
+      .subscribe();
+
+    if (initialWeight !== undefined && initialWeight !== null && !Number.isNaN(Number(initialWeight))) {
       const today = new Date().toISOString().slice(0, 10);
-      const localSaved: WeightEntry = {
-        id: Date.now(),
-        user_id: this.auth.currentUser()?.id ?? 1,
+      const cleanNotes = notes?.trim() ? notes.trim() : 'Goal setup baseline';
+
+      this.addWeightEntry({
         weight: Number(initialWeight),
         entry_date: today,
-        notes: notes?.trim() ? notes.trim() : 'Goal setup baseline',
-      };
-      const updated = [localSaved, ...this.entries()];
-      this.entries.set(updated);
-      localStorage.setItem(this.entriesStorageKey, JSON.stringify(updated));
+        notes: cleanNotes,
+      }).subscribe();
     }
   }
 
