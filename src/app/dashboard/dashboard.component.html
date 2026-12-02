@@ -1,1 +1,31 @@
-<p>dashboard works!</p>
+<section class="dashboard" aria-labelledby="dashboard-title">
+  <header class="dashboard-header">
+    <div>
+      <p class="eyebrow">GOAL TRACKER</p>
+      <h1 id="dashboard-title">Your dashboard</h1>
+      @if (auth.currentUser(); as user) {
+        <p class="welcome">Welcome back, {{ user.name }}. Here’s your progress so far.</p>
+      } @else {
+        <p class="welcome">Here’s your progress so far.</p>
+      }
+    </div>
+    <a routerLink="/setup" class="setup-link">Goal setup <span aria-hidden="true">→</span></a>
+  </header>
+
+  @if (errorMessage()) {
+    <div class="load-error" role="alert">
+      <p>{{ errorMessage() }}</p>
+      <button type="button" (click)="loadDashboard()" [disabled]="loading()">
+        Try again
+      </button>
+    </div>
+  }
+
+  @if (loading()) {
+    <p class="loading-message" role="status">
+      {{ summary().currentWeight === null && summary().targetWeight === null ? 'Loading your progress…' : 'Refreshing your progress…' }}
+    </p>
+  }
+
+  <app-progress-overview [summary]="summary()" />
+</section>
