@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/cors.php';
@@ -7,7 +8,6 @@ require_once __DIR__ . '/config/db.php';
 
 header('Cache-Control: no-store');
 
-// Send a JSON response and stop execution.
 function registrationResponse(int $status, array $data): void
 {
     http_response_code($status);
@@ -20,13 +20,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $data = readJsonBody();
-
 $name = $data['name'] ?? '';
 $email = $data['email'] ?? '';
 $registrationPassword = $data['password'] ?? '';
 $targetWeight = $data['target_weight'] ?? null;
 
-// Validate account details before saving.
 if (
     !is_string($name) ||
     !is_string($email) ||
@@ -60,7 +58,6 @@ if (
     ]);
 }
 
-// An optional target must fit the database's DECIMAL(7,2) column.
 if ($targetWeight !== null) {
     if (
         (!is_int($targetWeight) && !is_float($targetWeight)) ||
@@ -78,7 +75,6 @@ try {
     startApiSession();
     $pdo = getPDO();
 
-    // Store a password hash, never the original password.
     $statement = $pdo->prepare(
         'INSERT INTO users (name, email, password_hash, target_weight)
          VALUES (:name, :email, :password_hash, :target_weight)'
@@ -101,7 +97,6 @@ try {
         'target_weight' => $targetWeight,
     ];
 
-    // Match the session key required by the existing API.
     session_regenerate_id(true);
     $_SESSION['user_id'] = $user['id'];
 
