@@ -1,0 +1,99 @@
+<section class="overview" aria-labelledby="progress-overview-title">
+  @let remainingWeight = summary().remainingWeight;
+  <div class="overview-heading">
+    <div>
+      <p class="eyebrow">YOUR JOURNEY</p>
+      <h2 id="progress-overview-title">Progress overview</h2>
+    </div>
+    @if (summary().progressPercent !== null) {
+      <span class="progress-badge">{{ summary().progressPercent }}% complete</span>
+    }
+  </div>
+
+  <div class="stats-grid">
+    <article class="stat-card">
+      <span class="label">Starting weight</span>
+      <strong class="value">
+        @if (summary().startingWeight !== null) {
+          {{ summary().startingWeight | number:'1.0-1' }} <span>{{ summary().unit }}</span>
+        } @else {
+          <span class="unavailable">No weigh-ins yet</span>
+        }
+      </strong>
+      <span class="detail">Your earliest recorded weight</span>
+    </article>
+
+    <article class="stat-card current-card">
+      <span class="label">Current weight</span>
+      <strong class="value">
+        @if (summary().currentWeight !== null) {
+          {{ summary().currentWeight | number:'1.0-1' }} <span>{{ summary().unit }}</span>
+        } @else {
+          <span class="unavailable">Not recorded</span>
+        }
+      </strong>
+      <span class="detail">Latest recorded weight</span>
+    </article>
+
+    <article class="stat-card">
+      <span class="label">Target weight</span>
+      <strong class="value">
+        @if (summary().targetWeight !== null) {
+          {{ summary().targetWeight | number:'1.0-1' }} <span>{{ summary().unit }}</span>
+        } @else {
+          <span class="unavailable">Not set</span>
+        }
+      </strong>
+      <span class="detail">The goal you’re working toward</span>
+    </article>
+
+    <article class="stat-card remaining-card">
+      <span class="label">Remaining to lose</span>
+      <strong class="value">
+        @if (summary().remainingWeight !== null) {
+          {{ summary().remainingWeight | number:'1.0-1' }} <span>{{ summary().unit }}</span>
+        } @else {
+          <span class="unavailable">—</span>
+        }
+      </strong>
+      <span class="detail">
+        @if (remainingWeight !== null && remainingWeight < 0) {
+          Goal surpassed
+        } @else if (remainingWeight === 0) {
+          Goal reached
+        } @else {
+          Current minus target
+        }
+      </span>
+    </article>
+  </div>
+
+  <div class="progress-section">
+    <div class="progress-copy">
+      <div>
+        <h3>Overall progress</h3>
+        <p>
+          @if (summary().progressPercent === null) {
+            Record a starting weight and set a target to see your progress.
+          } @else if (summary().progressPercent === 100) {
+            You’ve reached your target. Keep it up!
+          } @else {
+            Every weigh-in helps you see how far you’ve come.
+          }
+        </p>
+      </div>
+      <strong>{{ summary().progressPercent ?? 0 }}%</strong>
+    </div>
+    <div
+      class="progress-track"
+      role="progressbar"
+      aria-label="Overall weight goal progress"
+      [attr.aria-valuenow]="summary().progressPercent ?? 0"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      [attr.aria-valuetext]="summary().progressPercent === null ? 'Progress unavailable' : summary().progressPercent + ' percent complete'"
+    >
+      <span class="progress-fill" [style.width.%]="summary().progressPercent ?? 0"></span>
+    </div>
+  </div>
+</section>
