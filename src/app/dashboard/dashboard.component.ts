@@ -1,4 +1,5 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
@@ -9,6 +10,7 @@ import {
   TargetSettings,
   WeightEntry,
   WeightTrackerService,
+  WeightUnit,
 } from '../services/weight-tracker.service';
 import {
   ProgressOverviewComponent,
@@ -18,7 +20,7 @@ import {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [RouterLink, ProgressOverviewComponent],
+  imports: [FormsModule, RouterLink, ProgressOverviewComponent],
   templateUrl: './dashboard.component.html',
   styleUrl: './dashboard.component.css',
 })
@@ -39,6 +41,14 @@ export class DashboardComponent {
   });
   readonly loading = signal(false);
   readonly errorMessage = signal('');
+  readonly weighInOpen = signal(false);
+  readonly submittingWeighIn = signal(false);
+  readonly weighInError = signal('');
+  readonly weighInSuccess = signal('');
+
+  weighInWeight: number | null = null;
+  weighInDate = this.today();
+  weighInNote = '';
 
   constructor() {
     this.refreshRequests.pipe(
@@ -73,6 +83,74 @@ export class DashboardComponent {
 
   loadDashboard(): void {
     this.refreshRequests.next();
+  }
+
+  toggleWeighIn(): void {
+    if (this.submittingWeighIn()) return;
+    const next = !this.weighInOpen();
+    this.weighInOpen.set(next);
+    this.weighInError.set('');
+    this.weighInSuccess.set('');
+    if (next) {
+      this.weighInWeight = null;
+      this.weighInDate = this.today();
+      this.weighInNote = '';
+    }
+  }
+
+  submitWeighIn(): void {
+    if (this.submittingWeighIn()) return;
+
+    const weightValue = Number(this.weighInWeight);
+    if (!Number.isFinite(weightValue) || weightValue <= 0 || weightValue > 1000) {
+      this.weighInError.set('Enter a valid weight between 0.1 and 1000.');
+      return;
+    }
+
+    if (!this.weighInDate || this.weighInDate > this.today()) {
+      this.weighInError.set('Enter a valid date that is not in the future.');
+      return;
+    }
+
+    const trimmedNote = this.weighInNote.trim();
+    if (trimmedNote.length > 255) {
+      this.weighInError.set('Note must be 255 characters or fewer.');
+      return;
+    }
+
+    const unit: WeightUnit = this.summary().unit ?? 'lbs';
+
+    this.submittingWeighIn.set(true);
+    this.weighInError.set('');
+    this.weighInSuccess.set('');
+
+    this.tracker.addEntry({
+      weight: Number(weightValue.toFixed(1)),
+      unit,
+      logged_date: this.weighInDate,
+      note: trimmedNote,
+    }).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.submittingWeighIn.set(false)),
+    ).subscribe({
+      next: () => {
+        this.weighInWeight = null;
+        this.weighInDate = this.today();
+        this.weighInNote = '';
+        this.weighInOpen.set(false);
+        this.weighInSuccess.set('New weigh-in recorded.');
+      },
+      error: (failure: HttpErrorResponse) => {
+        this.weighInError.set(this.getErrorMessage(failure));
+      },
+    });
+  }
+
+  private today(): string {
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${now.getFullYear()}-${month}-${day}`;
   }
 
   private createSummary(target: TargetSettings, entries: WeightEntry[]): ProgressOverviewData {

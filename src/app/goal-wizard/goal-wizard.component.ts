@@ -29,7 +29,7 @@ import {
         <form #goalForm="ngForm" (ngSubmit)="saveGoal()">
           @if (step() === 1) {
             <div class="wizard-step">
-              <label for="targetWeight">Target Weight</label>
+              <label for="targetWeight">Target Weight (lbs)</label>
               <input
                 id="targetWeight"
                 name="targetWeight"
@@ -41,11 +41,7 @@ import {
                 required
               />
 
-              <label for="unit">Weight Unit</label>
-              <select id="unit" name="unit" [(ngModel)]="unit" required>
-                <option value="lbs">Pounds (lbs)</option>
-                <option value="kg">Kilograms (kg)</option>
-              </select>
+              <p><strong>Weight Unit:</strong> Pounds (lbs)</p>
 
               <label for="currentWeight">
                 Starting Weight ({{ unit }}, optional)
@@ -124,7 +120,7 @@ export class GoalWizardComponent {
 
   targetWeight: number | null = null;
   currentWeight: number | null = null;
-  unit: WeightUnit = 'lbs';
+  readonly unit: WeightUnit = 'lbs';
   notes = '';
 
   constructor() {
@@ -134,7 +130,6 @@ export class GoalWizardComponent {
     ).subscribe({
       next: response => {
         this.targetWeight = response.target_weight;
-        this.unit = response.unit;
       },
       error: failure => {
         this.error.set(
@@ -174,10 +169,9 @@ export class GoalWizardComponent {
     if (
       !this.validWeight(this.targetWeight) ||
       (this.currentWeight !== null &&
-        !this.validWeight(this.currentWeight)) ||
-      !['kg', 'lbs'].includes(this.unit)
+        !this.validWeight(this.currentWeight))
     ) {
-      this.error.set('Check your weights and unit.');
+      this.error.set('Check your weights.');
       return;
     }
 
@@ -185,7 +179,7 @@ export class GoalWizardComponent {
     this.error.set('');
 
     const initialWeight = this.currentWeight;
-    const unit = this.unit;
+    const unit: WeightUnit = 'lbs';
     const note = this.notes.trim();
     let targetSaved = false;
 

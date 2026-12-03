@@ -51,18 +51,6 @@ export interface TargetWeightPayload {
         @if (weightField.invalid && weightField.touched) {
           <p role="alert">Enter a target weight of at least 1.</p>
         }
-<label for="target-unit">Weight unit</label>
-
-<select
-  id="target-unit"
-  name="targetUnit"
-  [(ngModel)]="selectedUnit"
-  [disabled]="saving()"
-  required
->
-  <option value="lbs">Pounds (lbs)</option>
-  <option value="kg">Kilograms (kg)</option>
-</select>
         <button
           type="submit"
           [disabled]="targetForm.invalid || saving()"
@@ -74,6 +62,7 @@ export interface TargetWeightPayload {
                 ? 'Set Target'
                 : 'Update Target'
           }}
+          <p><strong>Unit:</strong> lbs</p>
         </button>
       </form>
     </section>

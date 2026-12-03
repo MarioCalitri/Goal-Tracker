@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, Subject, tap } from 'rxjs';
 import { AuthService } from './auth.service';
 
-export type WeightUnit = 'kg' | 'lbs';
+export type WeightUnit = 'lbs';
 
 export interface TargetSettings {
   target_weight: number | null;
